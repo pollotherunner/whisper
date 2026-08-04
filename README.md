@@ -65,5 +65,11 @@ For automatic paste, install a helper for your display server:
 | Wayland | `wtype` or `ydotool` | `wl-clipboard` |
 | X11 | `xdotool` | `xclip` or `xsel` |
 
+On Pop!_OS/Debian with Wayland:
+
+```bash
+sudo apt install wl-clipboard wtype
+```
+
 If the text is transcribed but not pasted, install the matching helper above.
 If GPU initialization fails, set `device = "cpu"` in `config.toml`.

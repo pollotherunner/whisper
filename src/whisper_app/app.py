@@ -15,7 +15,7 @@ from .audio import AudioRecorder
 from .config import AppConfig
 from .hotkey import HotkeyListener
 from .overlay import OverlayWindow
-from .paste import paste_text
+from .paste import diagnose_paste, paste_text
 
 log = logging.getLogger(__name__)
 
@@ -77,6 +77,9 @@ class WhisperApp(QObject):
         audio_error = self.recorder.diagnose()
         if audio_error:
             self.bridge.error.emit(audio_error)
+        paste_error = diagnose_paste()
+        if paste_error:
+            self.bridge.error.emit(paste_error)
         # Always-visible mini indicator (user can drag it anywhere)
         self.overlay.show_idle()
         # Load model in background so the event loop is responsive
@@ -236,7 +239,7 @@ class WhisperApp(QObject):
         try:
             paste_text(text, delay_ms=self.cfg.paste.delay_ms)
         except Exception as exc:
-            log.exception("Paste failed")
+            log.error("Paste failed: %s", exc)
             self.bridge.error.emit(f"Paste failed: {exc}")
 
     @Slot(str)
