@@ -23,13 +23,16 @@ CPU. To select one non-interactively, set `WHISPER_BACKEND` to `cpu`, `nvidia`,
 or `rocm`.
 
 If you change your choice later, remove `.venv/` and run `./whisper` again. The
-model in `models/` is not removed.
+model in `models/` is not removed. An incomplete `.venv/` from a failed setup is
+detected and rebuilt automatically.
 
 Requirements:
 
 - Linux with Python 3.11–3.13 (Python 3.12 is used by default)
 - A working microphone
 - NVIDIA or AMD GPU is optional; CPU fallback is supported
+- A C compiler and Linux input headers (`build-essential` and `linux-libc-dev`
+  on Debian/Ubuntu; see the error message for other distributions)
 
 ## Usage
 

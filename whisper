@@ -98,15 +98,45 @@ install_torch() {
     -e "$ROOT"
 }
 
-if [[ ! -d "$ROOT/.venv" ]]; then
+check_native_build_dependencies() {
+  if ! command -v cc >/dev/null 2>&1 && ! command -v gcc >/dev/null 2>&1; then
+    echo "error: evdev needs a C compiler to build its Linux input extension." >&2
+    echo "       Debian/Ubuntu: sudo apt install build-essential linux-libc-dev" >&2
+    echo "       Fedora:        sudo dnf install gcc kernel-headers" >&2
+    echo "       Arch:          sudo pacman -S base-devel linux-api-headers" >&2
+    exit 1
+  fi
+
+  if [[ ! -f /usr/include/linux/input.h || ! -f /usr/include/linux/input-event-codes.h ]]; then
+    echo "error: evdev needs Linux input headers." >&2
+    echo "       Debian/Ubuntu: sudo apt install linux-libc-dev" >&2
+    echo "       Fedora:        sudo dnf install kernel-headers" >&2
+    echo "       Arch:          sudo pacman -S linux-api-headers" >&2
+    exit 1
+  fi
+}
+
+venv_ready() {
+  [[ -x "$ROOT/.venv/bin/python" ]] || return 1
+  "$ROOT/.venv/bin/python" -c \
+    "import whisper_app, torch, torchaudio, evdev" >/dev/null 2>&1
+}
+
+if ! venv_ready; then
   if ! command -v uv >/dev/null 2>&1; then
     echo "error: 'uv' is required (https://github.com/astral-sh/uv)" >&2
     exit 1
   fi
 
+  check_native_build_dependencies
   select_backend
-  echo "[whisper] first run: creating venv + installing dependencies..."
-  uv venv --python 3.12 "$ROOT/.venv"
+  if [[ -d "$ROOT/.venv" ]]; then
+    echo "[whisper] incomplete environment detected — rebuilding .venv..."
+    uv venv --clear --python 3.12 --managed-python "$ROOT/.venv"
+  else
+    echo "[whisper] first run: creating venv + installing dependencies..."
+    uv venv --python 3.12 --managed-python "$ROOT/.venv"
+  fi
   install_torch
 fi
 
