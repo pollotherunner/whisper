@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections import deque
 
-from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -16,7 +16,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
 )
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QSizePolicy, QWidget
 
 # Dark palette
 _BG = QColor(20, 20, 24, 242)
@@ -59,6 +59,7 @@ class OverlayWindow(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
         self.show_waveform = show_waveform
         self._mode = "idle"  # idle | recording | processing
@@ -79,6 +80,7 @@ class OverlayWindow(QWidget):
         self._drag_offset = QPoint()
         self._user_moved = False
         self._use_system_move = False
+        self._enforcing_size = False
 
         self.setFixedSize(int(self._cur_w), int(self._cur_h))
 
@@ -150,6 +152,15 @@ class OverlayWindow(QWidget):
         self._timer.stop()
         self.close_requested.emit()
         event.accept()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        """Reject compositor/user resize requests outside the app animation."""
+        expected = QSize(round(self._cur_w), round(self._cur_h))
+        if event.size() != expected and not self._enforcing_size:
+            self._enforcing_size = True
+            self.setFixedSize(expected)
+            self._enforcing_size = False
+        super().resizeEvent(event)
 
     # ── interaction (Wayland-safe drag) ─────────────────────────
 
