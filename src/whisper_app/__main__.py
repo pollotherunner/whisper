@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import signal
 import sys
 
 
@@ -60,9 +61,29 @@ def main(argv: list[str] | None = None) -> int:
     qt_app.setApplicationName("Whisper")
     qt_app.setOrganizationName("whisper")
 
+    shutdown_requested = False
+
+    def request_shutdown(signum, _frame) -> None:
+        nonlocal shutdown_requested
+        shutdown_requested = True
+        logging.getLogger(__name__).info("Received signal %s; shutting down", signum)
+
+    signal.signal(signal.SIGINT, request_shutdown)
+    signal.signal(signal.SIGTERM, request_shutdown)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, request_shutdown)
+
+    from PySide6.QtCore import QTimer
+
+    signal_timer = QTimer(qt_app)
+    signal_timer.setInterval(100)
+    signal_timer.timeout.connect(lambda: qt_app.quit() if shutdown_requested else None)
+    signal_timer.start()
+
     from .app import WhisperApp
 
     app = WhisperApp(qt_app, cfg)
+    qt_app.aboutToQuit.connect(app.shutdown)
     app.start()
     return qt_app.exec()
 

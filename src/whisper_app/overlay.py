@@ -35,6 +35,8 @@ _PROCESS = QColor(150, 170, 255)
 class OverlayWindow(QWidget):
     """Always-on-top frameless pill: mini idle pill ↔ expanded recording UI."""
 
+    close_requested = Signal()
+
     cancel_clicked = Signal()
     stop_clicked = Signal()
 
@@ -144,6 +146,11 @@ class OverlayWindow(QWidget):
 
     def hide_overlay(self) -> None:
         self.show_idle()
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self._timer.stop()
+        self.close_requested.emit()
+        event.accept()
 
     # ── interaction (Wayland-safe drag) ─────────────────────────
 

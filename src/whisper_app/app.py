@@ -50,6 +50,7 @@ class WhisperApp(QObject):
         self.bridge = Bridge()
         self.overlay = OverlayWindow(show_waveform=cfg.ui.show_waveform)
         self.overlay.set_hotkey_label(cfg.hotkey.toggle)
+        self.overlay.close_requested.connect(self.qt_app.quit)
 
         self.bridge.level.connect(self.overlay.set_level)
         self.bridge.show_recording.connect(self.overlay.show_recording)
@@ -69,6 +70,7 @@ class WhisperApp(QObject):
         self.engine = AsrEngine(cfg.model)
         self.hotkeys: HotkeyListener | None = None
         self._tray: QSystemTrayIcon | None = None
+        self._shutting_down = False
 
     def start(self) -> None:
         self._setup_tray("Loading model…")
@@ -76,6 +78,27 @@ class WhisperApp(QObject):
         self.overlay.show_idle()
         # Load model in background so the event loop is responsive
         threading.Thread(target=self._load_model, name="asr-load", daemon=True).start()
+
+    @Slot()
+    def shutdown(self) -> None:
+        """Stop input/audio resources before Qt tears down the application."""
+        if self._shutting_down:
+            return
+        self._shutting_down = True
+        log.info("Shutting down Whisper")
+
+        if self.hotkeys is not None:
+            self.hotkeys.stop()
+            self.hotkeys = None
+
+        with self._lock:
+            if self.state == State.RECORDING:
+                self.recorder.cancel()
+            self.state = State.IDLE
+
+        if self._tray is not None:
+            self._tray.hide()
+        self.overlay.close()
 
     def _load_model(self) -> None:
         try:
