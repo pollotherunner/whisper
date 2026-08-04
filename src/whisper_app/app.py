@@ -74,6 +74,9 @@ class WhisperApp(QObject):
 
     def start(self) -> None:
         self._setup_tray("Loading model…")
+        audio_error = self.recorder.diagnose()
+        if audio_error:
+            self.bridge.error.emit(audio_error)
         # Always-visible mini indicator (user can drag it anywhere)
         self.overlay.show_idle()
         # Load model in background so the event loop is responsive
@@ -130,7 +133,7 @@ class WhisperApp(QObject):
                     4000,
                 )
         except Exception as exc:
-            log.exception("Hotkey setup failed")
+            log.error("Hotkey setup failed: %s", exc)
             self.bridge.error.emit(str(exc))
 
     def _setup_tray(self, tooltip: str) -> None:
@@ -183,10 +186,14 @@ class WhisperApp(QObject):
         if self.engine.model is None:
             log.warning("Model not ready yet")
             return
+        audio_error = self.recorder.diagnose()
+        if audio_error:
+            self.bridge.error.emit(audio_error)
+            return
         try:
             self.recorder.start()
         except Exception as exc:
-            log.exception("Mic failed")
+            log.error("Mic failed: %s", exc)
             self.bridge.error.emit(f"Microphone error: {exc}")
             return
         self.state = State.RECORDING

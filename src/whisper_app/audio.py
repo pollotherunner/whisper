@@ -32,6 +32,35 @@ class AudioRecorder:
     def is_recording(self) -> bool:
         return self._recording
 
+    def diagnose(self) -> str | None:
+        """Return an actionable audio error, or None when input is available."""
+        try:
+            import sounddevice as sd
+        except OSError as exc:
+            if "PortAudio" in str(exc):
+                return (
+                    "Microphone unavailable: PortAudio is not installed.\n"
+                    "Pop!_OS/Debian: sudo apt install libportaudio2 portaudio19-dev\n"
+                    "Fedora: sudo dnf install portaudio portaudio-devel\n"
+                    "Arch: sudo pacman -S portaudio"
+                )
+            return f"Microphone unavailable: could not load PortAudio ({exc})"
+        except Exception as exc:
+            return f"Microphone unavailable: could not load sounddevice ({exc})"
+
+        try:
+            devices = sd.query_devices()
+        except Exception as exc:
+            return f"Microphone unavailable: could not query audio devices ({exc})"
+
+        inputs = [device for device in devices if int(device.get("max_input_channels", 0)) > 0]
+        if not inputs:
+            return (
+                "Microphone unavailable: no input device was found.\n"
+                "Connect or enable a microphone, then restart Whisper."
+            )
+        return None
+
     def start(self) -> None:
         if self._recording:
             return

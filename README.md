@@ -33,6 +33,7 @@ Requirements:
 - NVIDIA or AMD GPU is optional; CPU fallback is supported
 - A C compiler and Linux input headers (`build-essential` and `linux-libc-dev`
   on Debian/Ubuntu; see the error message for other distributions)
+- PortAudio for microphone capture (`libportaudio2` on Debian/Ubuntu)
 
 ## Usage
 
