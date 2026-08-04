@@ -11,6 +11,30 @@ import time
 log = logging.getLogger(__name__)
 
 
+def diagnose_paste() -> str | None:
+    """Return an actionable paste error, or None when a key helper is present."""
+    session = os.environ.get("XDG_SESSION_TYPE", "").lower()
+    wayland = session == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
+
+    if wayland:
+        if any(shutil.which(tool) for tool in ("wtype", "ydotool", "dotool")):
+            return None
+        return (
+            "Automatic paste unavailable: no Wayland key-injection helper was found.\n"
+            "Pop!_OS/Debian: sudo apt install wl-clipboard wtype\n"
+            "Alternative: sudo apt install ydotool"
+        )
+
+    if os.environ.get("DISPLAY") and shutil.which("xdotool"):
+        return None
+    if os.environ.get("DISPLAY"):
+        return (
+            "Automatic paste unavailable: xdotool is not installed.\n"
+            "Pop!_OS/Debian: sudo apt install xdotool"
+        )
+    return "Automatic paste unavailable: no supported display server was detected."
+
+
 def paste_text(text: str, delay_ms: int = 80) -> None:
     if not text:
         log.info("Nothing to paste (empty transcription)")
@@ -40,9 +64,10 @@ def set_clipboard(text: str) -> None:
                 pass
             # Force sync
             app.processEvents()
-            if cb.text() == text or True:
+            if cb.text() == text:
                 log.debug("clipboard via Qt")
                 return
+            errors.append("qt:clipboard verification failed")
     except Exception as exc:
         errors.append(f"qt:{exc}")
 

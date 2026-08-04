@@ -35,13 +35,14 @@ _PROCESS = QColor(150, 170, 255)
 class OverlayWindow(QWidget):
     """Always-on-top frameless pill: mini idle pill ↔ expanded recording UI."""
 
+    close_requested = Signal()
+
     cancel_clicked = Signal()
     stop_clicked = Signal()
 
-    # Content sizes (window adds margin for soft shadow)
+    # These are the actual compositor/window sizes.
     _IDLE_W, _IDLE_H = 72, 28
     _ACTIVE_W, _ACTIVE_H = 380, 68
-    _MARGIN = 12
 
     def __init__(self, show_waveform: bool = True) -> None:
         # Framed as a normal always-on-top window (Tool flag breaks mouse drag on some Wayland setups).
@@ -69,8 +70,8 @@ class OverlayWindow(QWidget):
         self._hotkey_label = "Ctrl+Space"
         self._font = self._pick_font()
 
-        self._cur_w = float(self._IDLE_W + self._MARGIN * 2)
-        self._cur_h = float(self._IDLE_H + self._MARGIN * 2)
+        self._cur_w = float(self._IDLE_W)
+        self._cur_h = float(self._IDLE_H)
         self._target_w = self._cur_w
         self._target_h = self._cur_h
         self._anchor: QPoint | None = None
@@ -145,6 +146,11 @@ class OverlayWindow(QWidget):
     def hide_overlay(self) -> None:
         self.show_idle()
 
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self._timer.stop()
+        self.close_requested.emit()
+        event.accept()
+
     # ── interaction (Wayland-safe drag) ─────────────────────────
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
@@ -212,8 +218,8 @@ class OverlayWindow(QWidget):
         return f
 
     def _set_target_size(self, content_w: int, content_h: int) -> None:
-        self._target_w = float(content_w + self._MARGIN * 2)
-        self._target_h = float(content_h + self._MARGIN * 2)
+        self._target_w = float(content_w)
+        self._target_h = float(content_h)
 
     def _ensure_visible(self) -> None:
         if not self.isVisible():
@@ -281,8 +287,9 @@ class OverlayWindow(QWidget):
         self.update()
 
     def _content_rect(self) -> QRectF:
-        m = self._MARGIN
-        return QRectF(m, m, self.width() - m * 2, self.height() - m * 2)
+        # Do not add transparent padding: the compositor sees the full widget
+        # rectangle as the window geometry.
+        return QRectF(0, 0, self.width(), self.height())
 
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
@@ -297,7 +304,8 @@ class OverlayWindow(QWidget):
 
         # shadow
         shadow = QPainterPath()
-        shadow.addRoundedRect(rect.translated(0, 1.5), radius, radius)
+        shadow_rect = rect.adjusted(0, 1.5, 0, 0)
+        shadow.addRoundedRect(shadow_rect, radius, radius)
         painter.fillPath(shadow, QColor(0, 0, 0, 80))
 
         # body pill

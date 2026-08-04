@@ -12,7 +12,8 @@ cancel = "escape"
 repo_id = "nvidia/parakeet-tdt-0.6b-v3"
 # Local folder under the program directory (offline after download)
 path = "models/parakeet-tdt-0.6b-v3"
-# auto | cuda | cpu  — auto tries GPU (NVIDIA CUDA / AMD ROCm) then CPU
+# Runtime device: auto | cuda | cpu. The install backend is selected by ./whisper
+# on first run; ROCm uses PyTorch's CUDA API at runtime.
 device = "auto"
 # auto = model language detection; or a language code like "pt", "en"
 language = "auto"

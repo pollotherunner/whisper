@@ -15,7 +15,7 @@ from .audio import AudioRecorder
 from .config import AppConfig
 from .hotkey import HotkeyListener
 from .overlay import OverlayWindow
-from .paste import paste_text
+from .paste import diagnose_paste, paste_text
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +50,7 @@ class WhisperApp(QObject):
         self.bridge = Bridge()
         self.overlay = OverlayWindow(show_waveform=cfg.ui.show_waveform)
         self.overlay.set_hotkey_label(cfg.hotkey.toggle)
+        self.overlay.close_requested.connect(self.qt_app.quit)
 
         self.bridge.level.connect(self.overlay.set_level)
         self.bridge.show_recording.connect(self.overlay.show_recording)
@@ -69,13 +70,41 @@ class WhisperApp(QObject):
         self.engine = AsrEngine(cfg.model)
         self.hotkeys: HotkeyListener | None = None
         self._tray: QSystemTrayIcon | None = None
+        self._shutting_down = False
 
     def start(self) -> None:
         self._setup_tray("Loading model…")
+        audio_error = self.recorder.diagnose()
+        if audio_error:
+            self.bridge.error.emit(audio_error)
+        paste_error = diagnose_paste()
+        if paste_error:
+            self.bridge.error.emit(paste_error)
         # Always-visible mini indicator (user can drag it anywhere)
         self.overlay.show_idle()
         # Load model in background so the event loop is responsive
         threading.Thread(target=self._load_model, name="asr-load", daemon=True).start()
+
+    @Slot()
+    def shutdown(self) -> None:
+        """Stop input/audio resources before Qt tears down the application."""
+        if self._shutting_down:
+            return
+        self._shutting_down = True
+        log.info("Shutting down Whisper")
+
+        if self.hotkeys is not None:
+            self.hotkeys.stop()
+            self.hotkeys = None
+
+        with self._lock:
+            if self.state == State.RECORDING:
+                self.recorder.cancel()
+            self.state = State.IDLE
+
+        if self._tray is not None:
+            self._tray.hide()
+        self.overlay.close()
 
     def _load_model(self) -> None:
         try:
@@ -107,7 +136,7 @@ class WhisperApp(QObject):
                     4000,
                 )
         except Exception as exc:
-            log.exception("Hotkey setup failed")
+            log.error("Hotkey setup failed: %s", exc)
             self.bridge.error.emit(str(exc))
 
     def _setup_tray(self, tooltip: str) -> None:
@@ -160,10 +189,14 @@ class WhisperApp(QObject):
         if self.engine.model is None:
             log.warning("Model not ready yet")
             return
+        audio_error = self.recorder.diagnose()
+        if audio_error:
+            self.bridge.error.emit(audio_error)
+            return
         try:
             self.recorder.start()
         except Exception as exc:
-            log.exception("Mic failed")
+            log.error("Mic failed: %s", exc)
             self.bridge.error.emit(f"Microphone error: {exc}")
             return
         self.state = State.RECORDING
@@ -206,7 +239,7 @@ class WhisperApp(QObject):
         try:
             paste_text(text, delay_ms=self.cfg.paste.delay_ms)
         except Exception as exc:
-            log.exception("Paste failed")
+            log.error("Paste failed: %s", exc)
             self.bridge.error.emit(f"Paste failed: {exc}")
 
     @Slot(str)
