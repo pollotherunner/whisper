@@ -4,24 +4,110 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
+detect_backend() {
+  DETECTED_BACKEND="cpu"
+  DETECTED_LABEL="CPU"
+
+  if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+    DETECTED_BACKEND="nvidia"
+    DETECTED_LABEL="NVIDIA CUDA"
+    DETECTED_GPU_NAME="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | sed -n '1p')"
+    [[ -n "$DETECTED_GPU_NAME" ]] && DETECTED_LABEL="NVIDIA CUDA ($DETECTED_GPU_NAME)"
+  elif [[ -e /dev/kfd ]] && command -v rocminfo >/dev/null 2>&1 && rocminfo >/dev/null 2>&1; then
+    DETECTED_BACKEND="rocm"
+    DETECTED_LABEL="AMD ROCm"
+  fi
+}
+
+select_backend() {
+  local requested="${WHISPER_BACKEND:-auto}"
+  local selected
+  requested="${requested,,}"
+
+  case "$requested" in
+    auto)
+      detect_backend
+      echo "[whisper] auto-detected backend: $DETECTED_LABEL"
+      echo "[whisper] choose the PyTorch backend for this installation:"
+      echo "           auto = use the detected backend"
+      echo "           cpu, nvidia, rocm"
+      if [[ -t 0 && -t 1 ]]; then
+        read -r -p "[whisper] backend [$DETECTED_BACKEND]: " selected
+        selected="${selected:-$DETECTED_BACKEND}"
+      else
+        selected="$DETECTED_BACKEND"
+        echo "[whisper] non-interactive shell: using $selected"
+      fi
+      ;;
+    cpu|nvidia|cuda|rocm|amd)
+      selected="$requested"
+      echo "[whisper] backend override: $selected"
+      ;;
+    *)
+      echo "error: WHISPER_BACKEND must be auto, cpu, nvidia, or rocm" >&2
+      exit 2
+      ;;
+  esac
+
+  selected="${selected,,}"
+
+  case "$selected" in
+    auto) selected="$DETECTED_BACKEND" ;;
+    cuda) selected="nvidia" ;;
+    amd) selected="rocm" ;;
+    cpu|nvidia|rocm) ;;
+    *)
+      echo "error: backend must be auto, cpu, nvidia, or rocm" >&2
+      exit 2
+      ;;
+  esac
+
+  SELECTED_BACKEND="$selected"
+}
+
+install_torch() {
+  local torch_index
+  local backend_label
+
+  case "$SELECTED_BACKEND" in
+    cpu)
+      torch_index="https://download.pytorch.org/whl/cpu"
+      backend_label="CPU-only"
+      ;;
+    nvidia)
+      torch_index="https://download.pytorch.org/whl/cu128"
+      backend_label="NVIDIA CUDA"
+      ;;
+    rocm)
+      torch_index="${WHISPER_ROCM_INDEX_URL:-https://download.pytorch.org/whl/rocm6.3}"
+      backend_label="AMD ROCm"
+      ;;
+  esac
+
+  echo "[whisper] installing PyTorch for $backend_label..."
+  uv pip install --python "$ROOT/.venv/bin/python" \
+    --default-index https://pypi.org/simple \
+    --index "pytorch-$SELECTED_BACKEND=$torch_index" \
+    --index-strategy first-index \
+    torch torchaudio
+
+  uv pip install --python "$ROOT/.venv/bin/python" \
+    --default-index https://pypi.org/simple \
+    --index "pytorch-$SELECTED_BACKEND=$torch_index" \
+    --index-strategy first-index \
+    -e "$ROOT"
+}
+
 if [[ ! -d "$ROOT/.venv" ]]; then
-  echo "[whisper] first run: creating venv + installing dependencies..."
   if ! command -v uv >/dev/null 2>&1; then
     echo "error: 'uv' is required (https://github.com/astral-sh/uv)" >&2
     exit 1
   fi
-  uv venv --python 3.12 "$ROOT/.venv"
 
-  # Prefer NVIDIA CUDA wheels when a GPU driver is present; else default (CPU / ROCm env).
-  if command -v nvidia-smi >/dev/null 2>&1; then
-    echo "[whisper] NVIDIA driver detected — installing PyTorch with CUDA..."
-    uv pip install --python "$ROOT/.venv/bin/python" \
-      torch torchaudio --index-url https://download.pytorch.org/whl/cu128
-  else
-    echo "[whisper] installing PyTorch (default wheels — CPU or ROCm if configured)..."
-    uv pip install --python "$ROOT/.venv/bin/python" torch torchaudio
-  fi
-  uv pip install --python "$ROOT/.venv/bin/python" -e "$ROOT"
+  select_backend
+  echo "[whisper] first run: creating venv + installing dependencies..."
+  uv venv --python 3.12 "$ROOT/.venv"
+  install_torch
 fi
 
 export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
