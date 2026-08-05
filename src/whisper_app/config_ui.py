@@ -344,15 +344,14 @@ class ConfigWindow(QDialog):
         self.model_device.addItem("Automatic (GPU if available)", "auto")
         self.model_device.addItem("CPU", "cpu")
         self.model_device.addItem("CUDA / ROCm GPU", "cuda")
-        self.model_language = QComboBox()
-        self.model_language.setEditable(True)
-        self.model_language.addItems(["auto", "pt", "en", "es", "fr", "de"])
+        language_info = QLabel("Automatic (Parakeet detects the language)")
+        language_info.setObjectName("help")
         self.model_dtype = QComboBox()
         self.model_dtype.addItems(["auto", "float16", "float32", "bfloat16"])
         form.addRow("Hugging Face repository", self.repo_id)
         form.addRow("Local model folder", path_row)
         form.addRow("Runtime device", self.model_device)
-        form.addRow("Language", self.model_language)
+        form.addRow("Language", language_info)
         form.addRow("Numeric type", self.model_dtype)
         layout.addWidget(group)
 
@@ -555,7 +554,6 @@ class ConfigWindow(QDialog):
         self.repo_id.setText(cfg.model.repo_id)
         self.model_path.setText(cfg.model.path)
         self._set_combo(self.model_device, cfg.model.device)
-        self.model_language.setCurrentText(cfg.model.language)
         self._set_combo(self.model_dtype, cfg.model.dtype)
 
         self.auto_paste.setChecked(cfg.paste.auto_paste)
@@ -616,7 +614,9 @@ class ConfigWindow(QDialog):
                 repo_id=repo_id,
                 path=model_path,
                 device=self._combo_data(self.model_device, "auto"),
-                language=self.model_language.currentText().strip().lower() or "auto",
+                # Parakeet TDT v3 detects the spoken language automatically;
+                # preserve the legacy field without exposing a non-functional choice.
+                language=self.cfg.model.language,
                 dtype=self._combo_data(self.model_dtype, "auto"),
             ),
             audio=AudioConfig(
