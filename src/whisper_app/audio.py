@@ -17,11 +17,13 @@ class AudioRecorder:
         sample_rate: int = 16000,
         channels: int = 1,
         device: str | int | None = None,
+        sensitivity: float = 1.0,
         on_level: Callable[[float], None] | None = None,
     ) -> None:
         self.sample_rate = sample_rate
         self.channels = channels
         self.device = _parse_device(device)
+        self.sensitivity = max(0.1, min(4.0, float(sensitivity)))
         self.on_level = on_level
         self._frames: list[np.ndarray] = []
         self._lock = threading.Lock()
@@ -79,7 +81,7 @@ class AudioRecorder:
                 # Peak + RMS hybrid — peak tracks speech onset immediately
                 peak = float(np.max(np.abs(chunk)) + 1e-12)
                 rms = float(np.sqrt(np.mean(np.square(chunk))) + 1e-12)
-                level = max(peak * 1.8, rms * 6.0)
+                level = max(peak * 1.8, rms * 6.0) * self.sensitivity
                 self.on_level(min(1.0, level))
 
         self._stream = sd.InputStream(
