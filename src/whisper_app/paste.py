@@ -36,8 +36,9 @@ def _helper_candidates(backend: str, wayland: bool, x11: bool) -> tuple[str, ...
     # ydotool can work without a display-server-specific environment variable.
     if "ydotool" not in candidates:
         candidates.append("ydotool")
-    # pynput needs X11/XWayland; it is not a reliable Wayland-only helper.
-    if x11 and _available_pynput():
+    # Keep automatic Wayland detection strict. Even with XWayland's DISPLAY,
+    # pynput can silently target the wrong server or fail to inject the key.
+    if x11 and not wayland and _available_pynput():
         candidates.append("pynput")
     return tuple(candidates)
 
@@ -117,14 +118,17 @@ def set_clipboard(text: str) -> None:
             try:
                 from PySide6.QtGui import QClipboard
 
-                cb.setText(text, QClipboard.Mode.Selection)
+                if cb.supportsSelection():
+                    cb.setText(text, QClipboard.Mode.Selection)
             except Exception:
                 pass
             app.processEvents()
-            if cb.text() == text:
-                log.debug("clipboard via Qt")
-                return
-            errors.append("qt:clipboard verification failed")
+            # Wayland clipboard ownership/reads can be asynchronous. Qt has
+            # accepted the ownership request even when cb.text() is not yet
+            # updated synchronously, so do not reject a valid Qt clipboard on
+            # that immediate readback check.
+            log.debug("clipboard via Qt (immediate verification=%s)", cb.text() == text)
+            return
     except Exception as exc:
         errors.append(f"qt:{exc}")
 
