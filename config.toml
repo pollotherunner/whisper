@@ -23,7 +23,7 @@ path = "models/parakeet-tdt-0.6b-v3"
 # Runtime device: auto | cuda | cpu. The install backend is selected by ./whisper
 # on first run; ROCm uses PyTorch's CUDA API at runtime.
 device = "auto"
-# auto = model language detection; or a language code like "pt", "en"
+# Parakeet detects the spoken language automatically (kept for compatibility).
 language = "auto"
 # float16 on GPU saves VRAM; float32 on CPU is safer
 dtype = "auto"

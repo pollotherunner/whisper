@@ -36,7 +36,8 @@ def _helper_candidates(backend: str, wayland: bool, x11: bool) -> tuple[str, ...
     # ydotool can work without a display-server-specific environment variable.
     if "ydotool" not in candidates:
         candidates.append("ydotool")
-    if _available_pynput():
+    # pynput needs X11/XWayland; it is not a reliable Wayland-only helper.
+    if x11 and _available_pynput():
         candidates.append("pynput")
     return tuple(candidates)
 
@@ -52,6 +53,8 @@ def diagnose_paste(backend: str = "auto") -> str | None:
         return "Automatic paste unavailable: no supported display server was detected."
 
     candidates = _helper_candidates(backend, wayland, x11)
+    if backend == "pynput" and not x11:
+        return "Paste backend pynput requires an X11 or XWayland display."
     if backend == "pynput":
         return None if _available_pynput() else "Paste backend pynput is not installed in the virtual environment."
     if any(shutil.which(candidate) for candidate in candidates if candidate != "pynput"):
