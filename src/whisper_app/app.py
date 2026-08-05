@@ -13,9 +13,10 @@ from PySide6.QtGui import QAction, QIcon, QPixmap, QPainter, QColor
 from .asr import AsrEngine
 from .audio import AudioRecorder
 from .config import AppConfig
+from .diagnostics import PreflightCheck, run_preflight
 from .hotkey import HotkeyListener
 from .overlay import OverlayWindow
-from .paste import diagnose_paste, paste_text, set_clipboard
+from .paste import paste_text, set_clipboard
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +39,7 @@ class Bridge(QObject):
     error = Signal(str)
     status = Signal(str)
     model_ready = Signal(str)
+    preflight = Signal(object)
 
 
 class WhisperApp(QObject):
@@ -64,6 +66,7 @@ class WhisperApp(QObject):
         self.bridge.error.connect(self._on_error)
         self.bridge.status.connect(lambda m: log.info("%s", m))
         self.bridge.model_ready.connect(self._on_ready)
+        self.bridge.preflight.connect(self._on_preflight)
 
         self.recorder = AudioRecorder(
             sample_rate=cfg.audio.sample_rate,
@@ -75,20 +78,47 @@ class WhisperApp(QObject):
         self.engine = AsrEngine(cfg.model)
         self.hotkeys: HotkeyListener | None = None
         self._tray: QSystemTrayIcon | None = None
+        self._preflight_window = None
         self._shutting_down = False
 
     def start(self) -> None:
         self._setup_tray("Loading model…")
-        audio_error = self.recorder.diagnose()
-        if audio_error:
-            self.bridge.error.emit(audio_error)
-        if self.cfg.paste.auto_paste:
-            paste_error = diagnose_paste(self.cfg.paste.backend)
-            if paste_error:
-                self.bridge.error.emit(paste_error)
         self._show_idle()
+        # Run potentially blocking system checks away from the Qt thread. The
+        # report is shown before the user has a chance to dictate.
+        threading.Thread(target=self._run_preflight, name="preflight", daemon=True).start()
         # Load model in background so the event loop is responsive
         threading.Thread(target=self._load_model, name="asr-load", daemon=True).start()
+
+    def _run_preflight(self) -> None:
+        try:
+            checks = run_preflight(self.cfg)
+        except Exception as exc:
+            log.exception("Startup preflight failed")
+            checks = [
+                PreflightCheck(
+                    name="Startup checks",
+                    severity="error",
+                    detail=f"Could not complete startup diagnostics: {exc}",
+                    action="Restart Whisper after checking the terminal log.",
+                )
+            ]
+        self.bridge.preflight.emit(checks)
+
+    @Slot(object)
+    def _on_preflight(self, checks: object) -> None:
+        results = list(checks)
+        for check in results:
+            log.info("Preflight %s: %s — %s", check.severity, check.name, check.detail)
+        if not any(check.is_problem for check in results):
+            return
+
+        from .diagnostics_ui import StartupDiagnosticsWindow
+
+        self._preflight_window = StartupDiagnosticsWindow(results)
+        self._preflight_window.show()
+        self._preflight_window.raise_()
+        self._preflight_window.activateWindow()
 
     @Slot()
     def shutdown(self) -> None:

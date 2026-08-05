@@ -112,6 +112,48 @@ def parse_hotkey(spec: str) -> HotkeySpec:
     return HotkeySpec(modifiers=mods, key=key, raw=spec)
 
 
+def diagnose_hotkeys() -> str | None:
+    """Return an actionable global-hotkey error, or None when a backend is available."""
+    try:
+        from evdev import InputDevice, ecodes, list_devices
+    except Exception as exc:
+        evdev_error = f"evdev is unavailable: {exc}"
+    else:
+        evdev_error = "No readable keyboard device was found for evdev."
+        try:
+            for path in list_devices():
+                try:
+                    device = InputDevice(path)
+                    capabilities = device.capabilities().get(ecodes.EV_KEY, [])
+                    device.close()
+                    if ecodes.KEY_A in capabilities and ecodes.KEY_SPACE in capabilities:
+                        return None
+                except (OSError, PermissionError):
+                    continue
+        except Exception as exc:
+            evdev_error = f"Could not inspect input devices: {exc}"
+
+    # pynput is a useful fallback in X11/XWayland sessions. On Wayland-only
+    # sessions, evdev is the reliable global backend.
+    if os.environ.get("DISPLAY"):
+        try:
+            from pynput import keyboard  # noqa: F401
+
+            return None
+        except Exception as exc:
+            pynput_error = f"pynput is unavailable: {exc}"
+    else:
+        pynput_error = "No X11/XWayland display is available for the pynput fallback."
+
+    return (
+        "Global hotkeys are unavailable.\n"
+        f"{evdev_error}\n"
+        f"{pynput_error}\n"
+        "On Wayland, add your user to the input group and re-login:\n"
+        "  sudo usermod -aG input $USER"
+    )
+
+
 class HotkeyListener:
     """Background hotkey listener with pluggable backends."""
 

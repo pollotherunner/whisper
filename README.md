@@ -51,6 +51,11 @@ runtime changes take effect on the next launch. The editable file is
 If automatic paste is disabled, each transcription is copied to the clipboard
 instead. The Paste tab can also test the selected Wayland/X11 helper.
 
+At startup Whisper runs a preflight check for the display server, clipboard,
+microphone settings, global hotkeys, paste helper, runtime device, and model.
+When something needs attention, it opens an actionable report before dictation
+so missing packages or permissions are visible in advance.
+
 To download the model without starting the app:
 
 ```bash
