@@ -15,7 +15,7 @@ from .audio import AudioRecorder
 from .config import AppConfig
 from .hotkey import HotkeyListener
 from .overlay import OverlayWindow
-from .paste import diagnose_paste, paste_text
+from .paste import diagnose_paste, paste_text, set_clipboard
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +34,7 @@ class Bridge(QObject):
     show_processing = Signal()
     hide_overlay = Signal()
     paste = Signal(str)
+    copy = Signal(str)
     error = Signal(str)
     status = Signal(str)
     model_ready = Signal(str)
@@ -49,14 +50,17 @@ class WhisperApp(QObject):
 
         self.bridge = Bridge()
         self.overlay = OverlayWindow(show_waveform=cfg.ui.show_waveform)
+        self.overlay.set_enabled(cfg.ui.show_overlay)
+        self.overlay.setWindowOpacity(cfg.ui.opacity)
         self.overlay.set_hotkey_label(cfg.hotkey.toggle)
         self.overlay.close_requested.connect(self.qt_app.quit)
 
         self.bridge.level.connect(self.overlay.set_level)
         self.bridge.show_recording.connect(self.overlay.show_recording)
         self.bridge.show_processing.connect(self.overlay.show_processing)
-        self.bridge.hide_overlay.connect(self.overlay.show_idle)
+        self.bridge.hide_overlay.connect(self._show_idle)
         self.bridge.paste.connect(self._do_paste)
+        self.bridge.copy.connect(self._do_copy)
         self.bridge.error.connect(self._on_error)
         self.bridge.status.connect(lambda m: log.info("%s", m))
         self.bridge.model_ready.connect(self._on_ready)
@@ -65,6 +69,7 @@ class WhisperApp(QObject):
             sample_rate=cfg.audio.sample_rate,
             channels=cfg.audio.channels,
             device=cfg.audio.device or None,
+            sensitivity=cfg.audio.sensitivity,
             on_level=lambda lv: self.bridge.level.emit(lv),
         )
         self.engine = AsrEngine(cfg.model)
@@ -77,11 +82,11 @@ class WhisperApp(QObject):
         audio_error = self.recorder.diagnose()
         if audio_error:
             self.bridge.error.emit(audio_error)
-        paste_error = diagnose_paste()
-        if paste_error:
-            self.bridge.error.emit(paste_error)
-        # Always-visible mini indicator (user can drag it anywhere)
-        self.overlay.show_idle()
+        if self.cfg.paste.auto_paste:
+            paste_error = diagnose_paste(self.cfg.paste.backend)
+            if paste_error:
+                self.bridge.error.emit(paste_error)
+        self._show_idle()
         # Load model in background so the event loop is responsive
         threading.Thread(target=self._load_model, name="asr-load", daemon=True).start()
 
@@ -128,7 +133,7 @@ class WhisperApp(QObject):
             )
             self.hotkeys.start()
             log.info("Hotkey backend: %s", self.hotkeys.backend)
-            if self._tray:
+            if self._tray and self.cfg.general.notifications:
                 self._tray.showMessage(
                     "Whisper",
                     f"{msg}\n{self.cfg.hotkey.toggle} to dictate",
@@ -140,6 +145,8 @@ class WhisperApp(QObject):
             self.bridge.error.emit(str(exc))
 
     def _setup_tray(self, tooltip: str) -> None:
+        if not self.cfg.ui.show_tray:
+            return
         if not QSystemTrayIcon.isSystemTrayAvailable():
             log.warning("System tray not available")
             return
@@ -225,7 +232,10 @@ class WhisperApp(QObject):
             log.info("Transcription: %s", text[:200] if text else "<empty>")
             self.bridge.hide_overlay.emit()
             if text:
-                self.bridge.paste.emit(text)
+                if self.cfg.paste.auto_paste:
+                    self.bridge.paste.emit(text)
+                else:
+                    self.bridge.copy.emit(text)
         except Exception as exc:
             log.exception("Transcription failed")
             self.bridge.error.emit(f"Transcription failed: {exc}")
@@ -237,13 +247,34 @@ class WhisperApp(QObject):
     @Slot(str)
     def _do_paste(self, text: str) -> None:
         try:
-            paste_text(text, delay_ms=self.cfg.paste.delay_ms)
+            paste_text(
+                text,
+                delay_ms=self.cfg.paste.delay_ms,
+                backend=self.cfg.paste.backend,
+                preserve_clipboard=self.cfg.paste.preserve_clipboard,
+            )
         except Exception as exc:
             log.error("Paste failed: %s", exc)
             self.bridge.error.emit(f"Paste failed: {exc}")
 
     @Slot(str)
+    def _do_copy(self, text: str) -> None:
+        try:
+            set_clipboard(text)
+            log.info("Transcription copied to clipboard")
+        except Exception as exc:
+            log.error("Copy failed: %s", exc)
+            self.bridge.error.emit(f"Copy failed: {exc}")
+
+    @Slot()
+    def _show_idle(self) -> None:
+        if self.cfg.general.start_minimized:
+            self.overlay.hide()
+        else:
+            self.overlay.show_idle()
+
+    @Slot(str)
     def _on_error(self, message: str) -> None:
         log.error("%s", message)
-        if self._tray:
+        if self._tray and self.cfg.general.notifications:
             self._tray.showMessage("Whisper", message, QSystemTrayIcon.MessageIcon.Critical, 6000)

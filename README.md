@@ -37,11 +37,19 @@ Requirements:
 
 ## Usage
 
+- **`./whisper`** — start dictation normally
+- **`./whisper config`** — open the settings window without loading the model
 - **Ctrl+Space** — start or stop recording
 - **Esc** — cancel the current recording
 - **Right-click the tray icon** — quit
 
-The hotkey and all other settings are in [`config.toml`](./config.toml).
+The settings window has tabs for general startup behavior, hotkeys, microphone,
+model, automatic paste, appearance, and diagnostics. Use **Apply** or **Save**;
+runtime changes take effect on the next launch. The editable file is
+[`config.toml`](./config.toml).
+
+If automatic paste is disabled, each transcription is copied to the clipboard
+instead. The Paste tab can also test the selected Wayland/X11 helper.
 
 To download the model without starting the app:
 

@@ -1,7 +1,8 @@
-"""Copy text to clipboard and paste into the focused window (Ctrl+V)."""
+"""Copy text to the clipboard and optionally paste into the focused window."""
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import shutil
@@ -10,44 +11,98 @@ import time
 
 log = logging.getLogger(__name__)
 
+_BACKENDS = {"auto", "wtype", "ydotool", "dotool", "xdotool", "pynput"}
 
-def diagnose_paste() -> str | None:
-    """Return an actionable paste error, or None when a key helper is present."""
+
+def _session() -> tuple[bool, bool]:
     session = os.environ.get("XDG_SESSION_TYPE", "").lower()
     wayland = session == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
+    x11 = bool(os.environ.get("DISPLAY"))
+    return wayland, x11
 
+
+def _available_pynput() -> bool:
+    return importlib.util.find_spec("pynput") is not None
+
+
+def _helper_candidates(backend: str, wayland: bool, x11: bool) -> tuple[str, ...]:
+    if backend != "auto":
+        return (backend,)
+    candidates: list[str] = []
     if wayland:
-        if any(shutil.which(tool) for tool in ("wtype", "ydotool", "dotool")):
-            return None
+        candidates.extend(("wtype", "ydotool", "dotool"))
+    if x11:
+        candidates.append("xdotool")
+    # ydotool can work without a display-server-specific environment variable.
+    if "ydotool" not in candidates:
+        candidates.append("ydotool")
+    if _available_pynput():
+        candidates.append("pynput")
+    return tuple(candidates)
+
+
+def diagnose_paste(backend: str = "auto") -> str | None:
+    """Return an actionable paste error, or None when a helper is present."""
+    backend = (backend or "auto").strip().lower()
+    if backend not in _BACKENDS:
+        return f"Automatic paste backend is invalid: {backend!r}. Choose auto or a supported helper."
+
+    wayland, x11 = _session()
+    if not wayland and not x11:
+        return "Automatic paste unavailable: no supported display server was detected."
+
+    candidates = _helper_candidates(backend, wayland, x11)
+    if backend == "pynput":
+        return None if _available_pynput() else "Paste backend pynput is not installed in the virtual environment."
+    if any(shutil.which(candidate) for candidate in candidates if candidate != "pynput"):
+        return None
+    if _available_pynput() and "pynput" in candidates:
+        return None
+
+    if wayland and backend == "auto":
         return (
             "Automatic paste unavailable: no Wayland key-injection helper was found.\n"
             "Pop!_OS/Debian: sudo apt install wl-clipboard wtype\n"
             "Alternative: sudo apt install ydotool"
         )
-
-    if os.environ.get("DISPLAY") and shutil.which("xdotool"):
-        return None
-    if os.environ.get("DISPLAY"):
-        return (
-            "Automatic paste unavailable: xdotool is not installed.\n"
-            "Pop!_OS/Debian: sudo apt install xdotool"
-        )
-    return "Automatic paste unavailable: no supported display server was detected."
+    if wayland and backend in {"wtype", "ydotool", "dotool"}:
+        packages = {"wtype": "wtype", "ydotool": "ydotool", "dotool": "dotool"}
+        return f"Paste backend {backend} is not installed. Install it, for example: sudo apt install {packages[backend]}"
+    if x11:
+        return "Automatic paste unavailable: install xdotool (Pop!_OS/Debian: sudo apt install xdotool)."
+    return f"Paste helper {backend} was not found."
 
 
-def paste_text(text: str, delay_ms: int = 80) -> None:
+def paste_text(
+    text: str,
+    delay_ms: int = 80,
+    backend: str = "auto",
+    preserve_clipboard: bool = False,
+) -> None:
+    """Put text in the clipboard and send Ctrl+V using the selected helper."""
     if not text:
         log.info("Nothing to paste (empty transcription)")
         return
+
+    previous = get_clipboard_text() if preserve_clipboard else None
     set_clipboard(text)
-    time.sleep(max(0, delay_ms) / 1000.0)
-    send_ctrl_v()
+    try:
+        time.sleep(max(0, delay_ms) / 1000.0)
+        send_ctrl_v(backend)
+    finally:
+        if preserve_clipboard and previous is not None:
+            # Give the destination time to read the clipboard before restoring it.
+            time.sleep(0.2)
+            try:
+                set_clipboard(previous)
+            except Exception as exc:
+                log.warning("Could not restore the previous clipboard: %s", exc)
 
 
 def set_clipboard(text: str) -> None:
     errors: list[str] = []
 
-    # Qt first when a QApplication exists (works on X11 and Wayland sessions)
+    # Qt first when a QApplication exists (works on X11 and Wayland sessions).
     try:
         from PySide6.QtWidgets import QApplication
 
@@ -55,14 +110,13 @@ def set_clipboard(text: str) -> None:
         if app is not None:
             cb = app.clipboard()
             cb.setText(text)
-            # Also set selection clipboard (X11 middle-click / some terminals)
+            # Also set selection clipboard (X11 middle-click / some terminals).
             try:
                 from PySide6.QtGui import QClipboard
 
                 cb.setText(text, QClipboard.Mode.Selection)
             except Exception:
                 pass
-            # Force sync
             app.processEvents()
             if cb.text() == text:
                 log.debug("clipboard via Qt")
@@ -94,38 +148,60 @@ def set_clipboard(text: str) -> None:
     )
 
 
-def send_ctrl_v() -> None:
-    session = os.environ.get("XDG_SESSION_TYPE", "").lower()
-    wayland = session == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
-    errors: list[str] = []
+def get_clipboard_text() -> str | None:
+    """Read the current clipboard, returning None when no reader is available."""
+    try:
+        from PySide6.QtWidgets import QApplication
 
+        app = QApplication.instance()
+        if app is not None:
+            app.processEvents()
+            return app.clipboard().text()
+    except Exception as exc:
+        log.debug("Qt clipboard read failed: %s", exc)
+
+    wayland, _ = _session()
     if wayland:
-        if _run(["wtype", "-M", "ctrl", "v", "-m", "ctrl"]):
-            log.debug("paste key via wtype")
-            return
-        errors.append("wtype")
-        if _run(["ydotool", "key", "29:1", "47:1", "47:0", "29:0"]):
-            log.debug("paste key via ydotool")
-            return
-        errors.append("ydotool")
-        if _run_stdin_text(["dotool"], "key ctrl+v\n"):
-            log.debug("paste key via dotool")
-            return
-        errors.append("dotool")
+        value = _run_capture(["wl-paste", "--no-newline"])
+        if value is not None:
+            return value
+    value = _run_capture(["xclip", "-selection", "clipboard", "-o"])
+    if value is not None:
+        return value
+    return _run_capture(["xsel", "--clipboard", "--output"])
 
-    # X11 / XWayland (DISPLAY often set even on Wayland compositors)
-    if os.environ.get("DISPLAY"):
-        if _run(["xdotool", "key", "--clearmodifiers", "ctrl+v"]):
-            log.debug("paste key via xdotool")
+
+def send_ctrl_v(backend: str = "auto") -> None:
+    backend = (backend or "auto").strip().lower()
+    if backend not in _BACKENDS:
+        raise RuntimeError(f"Unsupported paste backend: {backend}")
+
+    wayland, x11 = _session()
+    candidates = _helper_candidates(backend, wayland, x11)
+    errors: list[str] = []
+    for candidate in candidates:
+        if candidate == "wtype":
+            ok = _run(["wtype", "-M", "ctrl", "v", "-m", "ctrl"])
+        elif candidate == "ydotool":
+            ok = _run(["ydotool", "key", "29:1", "47:1", "47:0", "29:0"])
+        elif candidate == "dotool":
+            ok = _run_stdin_text(["dotool"], "key ctrl+v\n")
+        elif candidate == "xdotool":
+            ok = _run(["xdotool", "key", "--clearmodifiers", "ctrl+v"])
+        else:
+            ok = _send_with_pynput()
+        if ok:
+            log.debug("paste key via %s", candidate)
             return
-        errors.append("xdotool")
+        errors.append(candidate)
 
-    if _run(["ydotool", "key", "29:1", "47:1", "47:0", "29:0"]):
-        log.debug("paste key via ydotool")
-        return
-    errors.append("ydotool")
+    raise RuntimeError(
+        "Clipboard was set, but could not simulate Ctrl+V. Install a helper for "
+        f"your display server. Tried: {errors}"
+    )
 
-    # pynput last resort (best on X11 / some XWayland apps)
+
+def _send_with_pynput() -> bool:
     try:
         from pynput.keyboard import Controller, Key
 
@@ -133,18 +209,10 @@ def send_ctrl_v() -> None:
         with kb.pressed(Key.ctrl):
             kb.press("v")
             kb.release("v")
-        log.debug("paste key via pynput")
-        return
+        return True
     except Exception as exc:
-        errors.append(f"pynput:{exc}")
         log.debug("pynput paste failed: %s", exc)
-
-    raise RuntimeError(
-        "Clipboard was set, but could not simulate Ctrl+V. Install one of:\n"
-        "  - Wayland: wtype  (pacman -S wtype) or ydotool\n"
-        "  - X11:     xdotool (pacman -S xdotool)\n"
-        f"Tried: {errors}"
-    )
+        return False
 
 
 def _run(cmd: list[str]) -> bool:
@@ -196,3 +264,19 @@ def _run_stdin_text(cmd: list[str], text: str) -> bool:
         return True
     except Exception:
         return False
+
+
+def _run_capture(cmd: list[str]) -> str | None:
+    if not shutil.which(cmd[0]):
+        return None
+    try:
+        result = subprocess.run(
+            cmd,
+            check=True,
+            timeout=5,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        return result.stdout.decode("utf-8", errors="replace")
+    except Exception:
+        return None

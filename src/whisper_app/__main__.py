@@ -7,6 +7,8 @@ import logging
 import signal
 import sys
 
+from pathlib import Path
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="whisper", description="Offline speech-to-text overlay")
@@ -22,21 +24,26 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Download model into models/ and exit",
     )
-    args = parser.parse_args(argv)
-
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-        datefmt="%H:%M:%S",
+    parser.add_argument(
+        "command",
+        nargs="?",
+        choices=("config",),
+        help="Open the settings window instead of starting dictation",
     )
-
-    from pathlib import Path
+    args = parser.parse_args(argv)
 
     from .config import load_config
     from .paths import app_root
 
-    cfg_path = Path(args.config) if args.config else None
+    cfg_path = Path(args.config).expanduser() if args.config else None
     cfg = load_config(cfg_path)
+
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose or cfg.advanced.log_level == "debug" else logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        datefmt="%H:%M:%S",
+    )
+
     logging.getLogger(__name__).info("App root: %s", app_root())
     if cfg.config_path:
         logging.getLogger(__name__).info("Config: %s", cfg.config_path)
@@ -57,7 +64,6 @@ def main(argv: list[str] | None = None) -> int:
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
     qt_app = QApplication(sys.argv)
-    qt_app.setQuitOnLastWindowClosed(False)
     qt_app.setApplicationName("Whisper")
     qt_app.setOrganizationName("whisper")
 
@@ -80,8 +86,17 @@ def main(argv: list[str] | None = None) -> int:
     signal_timer.timeout.connect(lambda: qt_app.quit() if shutdown_requested else None)
     signal_timer.start()
 
+    if args.command == "config":
+        qt_app.setQuitOnLastWindowClosed(True)
+        from .config_ui import ConfigWindow
+
+        config_window = ConfigWindow(cfg_path or (app_root() / "config.toml"), cfg)
+        config_window.show()
+        return qt_app.exec()
+
     from .app import WhisperApp
 
+    qt_app.setQuitOnLastWindowClosed(False)
     app = WhisperApp(qt_app, cfg)
     qt_app.aboutToQuit.connect(app.shutdown)
     app.start()

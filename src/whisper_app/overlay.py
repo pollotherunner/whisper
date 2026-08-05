@@ -61,6 +61,7 @@ class OverlayWindow(QWidget):
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
+        self._enabled = True
         self.show_waveform = show_waveform
         self._mode = "idle"  # idle | recording | processing
         # Rolling history drawn left→right (oldest→newest). No heavy EMA on the buffer.
@@ -89,6 +90,12 @@ class OverlayWindow(QWidget):
         self._timer.timeout.connect(self._tick)
 
     # ── public API ──────────────────────────────────────────────
+
+    def set_enabled(self, enabled: bool) -> None:
+        self._enabled = bool(enabled)
+        if not self._enabled:
+            self._timer.stop()
+            self.hide()
 
     def set_hotkey_label(self, label: str) -> None:
         parts = []
@@ -122,6 +129,9 @@ class OverlayWindow(QWidget):
             self._envelope = self._envelope * 0.78 + raw * 0.22
 
     def show_idle(self) -> None:
+        if not self._enabled:
+            self.hide()
+            return
         self._mode = "idle"
         self._set_target_size(self._IDLE_W, self._IDLE_H)
         self._ensure_visible()
@@ -130,6 +140,9 @@ class OverlayWindow(QWidget):
         self.update()
 
     def show_recording(self) -> None:
+        if not self._enabled:
+            self.hide()
+            return
         self._mode = "recording"
         self._set_target_size(self._ACTIVE_W, self._ACTIVE_H)
         self._ensure_visible()
@@ -138,6 +151,9 @@ class OverlayWindow(QWidget):
         self.update()
 
     def show_processing(self) -> None:
+        if not self._enabled:
+            self.hide()
+            return
         self._mode = "processing"
         self._set_target_size(self._ACTIVE_W, self._ACTIVE_H)
         self._ensure_visible()

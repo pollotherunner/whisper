@@ -1,6 +1,14 @@
 # Whisper — configuration
 # Paths relative to the program directory are resolved from the app root.
 
+[general]
+# Hide the overlay on launch while keeping global hotkeys active.
+start_minimized = false
+# Show readiness and error messages in the system tray when available.
+notifications = true
+# Start Whisper with the desktop session (saved in ~/.config/autostart/).
+autostart = false
+
 [hotkey]
 # Toggle listen/stop. Format: modifiers+key (ctrl, alt, shift, super)
 toggle = "ctrl+space"
@@ -25,11 +33,28 @@ sample_rate = 16000
 # null / omit = system default input
 device = ""
 channels = 1
+# Multiplier for the live waveform sensitivity (0.1 to 4.0)
+sensitivity = 1.00
 
 [paste]
 # Milliseconds to wait after setting clipboard before sending Ctrl+V
 delay_ms = 80
+# When false, keep the transcription in the clipboard without sending Ctrl+V.
+auto_paste = true
+# Restore the clipboard contents after the paste attempt when possible.
+preserve_clipboard = false
+# auto or a specific helper: wtype, ydotool, dotool, xdotool, pynput
+backend = "auto"
 
 [ui]
-# Overlay shows only while recording / processing
+# Show the floating indicator.
+show_overlay = true
 show_waveform = true
+# Show the tray icon and its menu.
+show_tray = true
+# Opacity of the floating indicator (0.4 to 1.0)
+opacity = 1.00
+
+[advanced]
+# info or debug
+log_level = "info"
