@@ -167,7 +167,7 @@ class WhisperApp(QObject):
         pm.fill(QColor(0, 0, 0, 0))
         p = QPainter(pm)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        p.setBrush(QColor(220, 50, 47))
+        p.setBrush(QColor(245, 245, 248))
         p.setPen(QColor(40, 40, 42))
         p.drawEllipse(8, 8, 48, 48)
         p.end()

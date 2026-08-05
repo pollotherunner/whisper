@@ -106,7 +106,7 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
     padding: 2px 8px;
 }
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
-    border: 1px solid #ff5a5a;
+    border: 1px solid #f4f4f6;
 }
 QComboBox QAbstractItemView {
     background: #23232b;
@@ -126,8 +126,8 @@ QCheckBox::indicator {
     background: #23232b;
 }
 QCheckBox::indicator:checked {
-    background: #ff5a5a;
-    border: 1px solid #ff7777;
+    background: #f4f4f6;
+    border: 1px solid #ffffff;
 }
 QPushButton {
     min-height: 30px;
@@ -144,13 +144,13 @@ QPushButton:pressed {
     background: #454552;
 }
 QPushButton#primary {
-    background: #e85050;
-    border-color: #ff6a6a;
-    color: #ffffff;
+    background: #f4f4f6;
+    border-color: #ffffff;
+    color: #141418;
     font-weight: 600;
 }
 QPushButton#primary:hover {
-    background: #ff6262;
+    background: #ffffff;
 }
 QPushButton:disabled {
     color: #777782;

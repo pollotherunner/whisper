@@ -27,8 +27,8 @@ _TEXT = QColor(236, 236, 240)
 _MUTED = QColor(120, 120, 132)
 _WAVE = QColor(230, 230, 238, 220)
 _WAVE_DIM = QColor(150, 150, 165, 150)
-_ACCENT = QColor(255, 90, 90)
-_ACCENT_SOFT = QColor(255, 90, 90, 70)
+_ACCENT = QColor(255, 255, 255)
+_ACCENT_SOFT = QColor(255, 255, 255, 70)
 _PROCESS = QColor(150, 170, 255)
 
 
